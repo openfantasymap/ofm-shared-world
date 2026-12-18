@@ -4,6 +4,7 @@
 
 import { GhostLayer, sceneRecord } from './ghost-layer.js';
 import { tilesCovering, pickZoom, httpBase, isLegacyBroker } from './tiles.js';
+import { LilTransport } from './lilienstern.js';
 
 const MODULE_ID = "ofm-shared-world";
 export const DEFAULT_BROKER_URL = "wss://geomqtt.fantasymaps.org/mqtt";
@@ -37,6 +38,23 @@ class SharedWorld {
         reg('LICENSE', { scope: 'world', type: String, default: "", requiresReload: true });
         reg('BROKER_URL', { scope: 'world', type: String, default: DEFAULT_BROKER_URL, requiresReload: true });
         reg('SHOW_LABELS', { scope: 'client', type: Boolean, default: true, requiresReload: true });
+        reg('TRANSPORT', {
+            scope: 'world', type: String, default: 'mqtt', requiresReload: true,
+            choices: { mqtt: 'OFMSW.Settings.TRANSPORT.mqtt', lilienstern: 'OFMSW.Settings.TRANSPORT.lilienstern' }
+        });
+        reg('LIL_SERVER', { scope: 'world', type: String, default: 'https://lilienstern.fantasymaps.org', requiresReload: true });
+        reg('MODE', {
+            scope: 'world', type: String, default: 'realtime', requiresReload: true,
+            choices: { realtime: 'OFMSW.Settings.MODE.realtime', turns: 'OFMSW.Settings.MODE.turns' }
+        });
+        reg('TURN_SECONDS', { scope: 'world', type: Number, default: 120, range: { min: 15, max: 3600, step: 15 } });
+        const hidden = (key, scope, type, def, extra = {}) => game.settings.register(MODULE_ID, key, { scope, config: false, type, default: def, ...extra });
+        hidden('TABLE_ID', 'world', String, '');
+        // { world: {room, ticket, at} }: the GM fetches them, every client of this world joins with them
+        hidden('LIL_ROOMS', 'world', Object, {}, { onChange: () => { if (!game.user.isGM) game.modules.get(MODULE_ID)?.api?.sharedWorld?.onCanvasReady(); } });
+        hidden('PEER_TOKEN', 'client', String, '');
+        // a sign-in token when Tabula for Foundry is not signed in (tests, dev servers)
+        hidden('LIL_TOKEN', 'client', String, '');
     }
 
     async onReady() {
@@ -53,6 +71,25 @@ class SharedWorld {
             };
         }
         this.ghostLayer.showLabels = getSetting("SHOW_LABELS");
+
+        if (getSetting("TRANSPORT") === "lilienstern") {
+            this.lil = new LilTransport(this);
+            if (mod?.api) {
+                mod.api.transport = "lilienstern";
+                mod.api.lil = this.lil;
+                mod.api.turns = {
+                    status: () => this.lil.turnStatus(),
+                    open: () => this.lil.openTurn(),
+                    submit: () => this.lil.submitTurn(),
+                    close: (force) => this.lil.closeTurn(force),
+                    next: () => this.lil.turnButton()
+                };
+                mod.api.publish = (type, data) => this.lil.room?.send("world", { tb: this.lil.table, kind: type, ...data });
+            }
+            await this.lil.start();
+            this.onCanvasReady();
+            return;
+        }
 
         // The 1.x default broker is gone: move worlds still on it to the live one.
         let url = getSetting("BROKER_URL") || DEFAULT_BROKER_URL;
@@ -121,8 +158,12 @@ class SharedWorld {
         const scene = canvas?.scene;
         if (!scene) return;
         const rec = sceneRecord(scene);
-        if (!rec) return;
+        if (!rec) { this.lil?.onScene(null); return; }
         this.ghostLayer.attach(scene, rec);
+        if (this.lil) {
+            this.lil.onScene(rec);
+            return;
+        }
         this._subscribeArea(rec.world, rec.bbox);
     }
 
@@ -200,5 +241,14 @@ class SharedWorld {
         }
     }
 }
+
+// Turns mode: the GM's button in the token controls (open, submit, or close the shared turn).
+Hooks.on("getSceneControlButtons", (controls) => {
+    if (!game.user?.isGM || game.settings.get(MODULE_ID, "TRANSPORT") !== "lilienstern" || game.settings.get(MODULE_ID, "MODE") !== "turns") return;
+    const tool = { name: "ofmSharedTurn", title: "OFMSW.Turn.button", icon: "fas fa-hourglass-half", button: true, visible: true };
+    const run = () => game.modules.get(MODULE_ID)?.api?.turns?.next();
+    if (Array.isArray(controls)) controls.find((c) => c.name === "token")?.tools.push({ ...tool, onClick: run });
+    else if (controls.tokens?.tools) controls.tokens.tools[tool.name] = { ...tool, order: 99, onChange: run };
+});
 
 new SharedWorld();

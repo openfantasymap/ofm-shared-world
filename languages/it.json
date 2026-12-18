@@ -12,6 +12,26 @@
       "SHOW_LABELS": {
         "Name": "Mostra i nomi dei fantasmi",
         "Hint": "Scrive il nome sotto ogni fantasma sul canvas."
+      },
+      "TRANSPORT": {
+        "Name": "Trasporto del mondo condiviso",
+        "Hint": "MQTT (geomqtt): posizioni dagli altri tavoli. Lilienstern: i tavoli si incontrano in una stanza per il mondo, vedono i token degli altri, condividono i cambiamenti (porte, esplosioni) e possono giocare a turni. Lilienstern richiede il GM collegato con Tabula for Foundry.",
+        "mqtt": "MQTT (geomqtt)",
+        "lilienstern": "Stanze Lilienstern"
+      },
+      "LIL_SERVER": {
+        "Name": "Server Lilienstern",
+        "Hint": "Predefinito: https://lilienstern.fantasymaps.org."
+      },
+      "MODE": {
+        "Name": "Come i tavoli condividono il tempo",
+        "Hint": "Tempo reale: token e cambiamenti si vedono subito. Turni: ogni tavolo invia mosse e cambiamenti; il turno si risolve per tutti quando tutti hanno inviato o il tempo scade.",
+        "realtime": "Tempo reale",
+        "turns": "Turni"
+      },
+      "TURN_SECONDS": {
+        "Name": "Tempo massimo del turno (secondi)",
+        "Hint": "Dopo questo tempo, qualsiasi tavolo può chiudere il turno senza gli altri."
       }
     },
     "Error": {
@@ -21,6 +41,19 @@
     },
     "Status": {
       "back": "Mondo condiviso: di nuovo connesso."
+    },
+    "Lil": {
+      "noToken": "Mondo condiviso: accedi con Tabula for Foundry (o imposta un token) per aprire la stanza di questo mondo.",
+      "roomRefused": "Mondo condiviso: il server ha rifiutato la stanza del mondo (HTTP {status}: {why}).",
+      "joinFailed": "Mondo condiviso: impossibile entrare nella stanza del mondo ({why}).",
+      "notConnected": "Mondo condiviso: non connesso alla stanza del mondo."
+    },
+    "Turn": {
+      "button": "Turno condiviso: apri, invia o chiudi",
+      "opened": "Mondo condiviso: il turno {n} è aperto. Fai le tue mosse e inviale.",
+      "closed": "Mondo condiviso: turno {n} risolto ({tables} tavoli).",
+      "waiting": "Mondo condiviso: in attesa degli altri tavoli (turno {n}).",
+      "held": "Mondo condiviso: questo cambiamento parte con l'invio del tuo turno."
     }
   }
 }

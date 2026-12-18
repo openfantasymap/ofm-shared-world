@@ -12,6 +12,26 @@
       "SHOW_LABELS": {
         "Name": "Show ghost names",
         "Hint": "Write the name under each ghost on the canvas."
+      },
+      "TRANSPORT": {
+        "Name": "Shared-world transport",
+        "Hint": "MQTT (geomqtt): positions from other tables. Lilienstern: tables meet in a room for the world, see each other's tokens, share world changes (doors, blasts) and can play in turns. Lilienstern needs the GM signed in with Tabula for Foundry.",
+        "mqtt": "MQTT (geomqtt)",
+        "lilienstern": "Lilienstern rooms"
+      },
+      "LIL_SERVER": {
+        "Name": "Lilienstern server",
+        "Hint": "Default: https://lilienstern.fantasymaps.org."
+      },
+      "MODE": {
+        "Name": "How tables share time",
+        "Hint": "Real time: tokens and changes show at once. Turns: each table submits its moves and changes; the turn resolves for everyone when all have submitted or time runs out.",
+        "realtime": "Real time",
+        "turns": "Turns"
+      },
+      "TURN_SECONDS": {
+        "Name": "Turn time limit (seconds)",
+        "Hint": "After this, any table may close the turn without the others."
       }
     },
     "Error": {
@@ -21,6 +41,19 @@
     },
     "Status": {
       "back": "Shared world: connected again."
+    },
+    "Lil": {
+      "noToken": "Shared world: sign in with Tabula for Foundry (or set a token) to open this world's room.",
+      "roomRefused": "Shared world: the server refused the world's room (HTTP {status}: {why}).",
+      "joinFailed": "Shared world: could not join the world's room ({why}).",
+      "notConnected": "Shared world: not connected to the world's room."
+    },
+    "Turn": {
+      "button": "Shared turn: open, submit or close",
+      "opened": "Shared world: turn {n} is open. Make your moves and submit.",
+      "closed": "Shared world: turn {n} resolved ({tables} tables).",
+      "waiting": "Shared world: waiting for the other tables (turn {n}).",
+      "held": "Shared world: this change goes with your turn's submission."
     }
   }
 }
