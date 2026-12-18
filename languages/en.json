@@ -1,3 +1,26 @@
 {
-    "MODULE.hello": "hello"
+  "OFMSW": {
+    "Settings": {
+      "LICENSE": {
+        "Name": "Table key",
+        "Hint": "Your FantasyMaps licence key, used to identify this table on the shared world (and to hide your own echoes). Empty: the shared world is off. Every client of this world connects with it."
+      },
+      "BROKER_URL": {
+        "Name": "Shared-world server",
+        "Hint": "The geomqtt MQTT-over-WebSocket address. Default: wss://geomqtt.fantasymaps.org/mqtt."
+      },
+      "SHOW_LABELS": {
+        "Name": "Show ghost names",
+        "Hint": "Write the name under each ghost on the canvas."
+      }
+    },
+    "Error": {
+      "connect": "Shared world: cannot reach {url} ({detail}). Ghosts will appear when it is back.",
+      "offline": "Shared world: the server at {url} went offline. Retrying every 15 seconds.",
+      "noLibrary": "Shared world: the MQTT library did not load. Reload Foundry."
+    },
+    "Status": {
+      "back": "Shared world: connected again."
+    }
+  }
 }

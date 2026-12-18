@@ -1,8 +1,8 @@
 {
   "id": "ofm-shared-world",
   "title": "Fantasymaps Shared World",
-  "description": "Fantasymaps Shared World gives players the experience of living in a shared environment with other players and other GMs interacting with the same content.",
-  "version": "This is auto replaced",
+  "description": "See other tables' actors move across the same FantasyMaps world, live: on scenes made with FantasyMaps Map Canvas, this module shows them as ghosts (a geomqtt client).",
+  "version": "2.0.0",
   "authors": [
     {
       "name": "FantasyMaps [OpenHistoryMap team]",
@@ -11,15 +11,25 @@
     }
   ],
   "compatibility": {
-    "minimum": 11,
-    "verified": 13
+    "minimum": "12",
+    "verified": "13"
   },
   "relationships": {
     "requires": [
       {
         "id": "ofm-map-canvas",
         "type": "module",
-        "manifest": "https://raw.githubusercontent.com/openfantasymap/ofm-map-canvas/main/module.json"
+        "manifest": "https://github.com/openfantasymap/ofm-map-canvas/releases/latest/download/module.json",
+        "compatibility": {
+          "minimum": "2.0.0"
+        }
+      }
+    ],
+    "recommends": [
+      {
+        "id": "ofm-items",
+        "type": "module",
+        "reason": "Click a ghost to see what can be done with it."
       }
     ]
   },
@@ -37,10 +47,15 @@
       "lang": "en",
       "name": "English",
       "path": "languages/en.json"
+    },
+    {
+      "lang": "it",
+      "name": "Italiano",
+      "path": "languages/it.json"
     }
   ],
   "url": "https://github.com/openfantasymap/ofm-shared-world",
-  "manifest": "https://raw.githubusercontent.com/openfantasymap/ofm-shared-world/master/module.json",
+  "manifest": "https://github.com/openfantasymap/ofm-shared-world/releases/latest/download/module.json",
   "download": "https://github.com/openfantasymap/ofm-shared-world/releases/latest/download/module.zip",
   "license": "LICENSE",
   "readme": "README.md",

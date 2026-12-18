@@ -1,19 +1,14 @@
-import './lib/mqtt.min.js';
-import { GhostLayer } from './ghost-layer.js';
+// FantasyMaps Shared World: a geomqtt client. On a scene made from a FantasyMaps map (flags
+// from ofm-map-canvas), it shows what other tables have in the same place as "ghosts".
+// mqtt.js is loaded by module.json "scripts" (it sets window.mqtt).
+
+import { GhostLayer, sceneRecord } from './ghost-layer.js';
+import { tilesCovering, pickZoom, httpBase, isLegacyBroker } from './tiles.js';
 
 const MODULE_ID = "ofm-shared-world";
-const DEFAULT_BROKER_URL = "wss://mqtt.fantasymaps.org:9001";
+export const DEFAULT_BROKER_URL = "wss://geomqtt.fantasymaps.org/mqtt";
 
-function ofmFlags(scene) {
-    const f = scene?.flags ?? {};
-    const n = f.ofm ?? {};
-    return {
-        world: n.world ?? f.ofmWorld ?? null,
-        bbox: n.bbox ?? f.ofmBbox ?? null,
-        license: n.license ?? f.ofmLicense ?? null,
-        renderArgs: n.renderArgs ?? f.renderArgs ?? null
-    };
-}
+const L = (k, d) => (d ? game.i18n.format(`OFMSW.${k}`, d) : game.i18n.localize(`OFMSW.${k}`));
 
 function getSetting(key) {
     return game.settings.get(MODULE_ID, key);
@@ -23,90 +18,122 @@ class SharedWorld {
     constructor() {
         this.client = null;
         this.license = null;
+        this.status = "off";
         this.subscriptions = new Set();
         this.ghostLayer = new GhostLayer();
+        this.zooms = null;
+        this.warned = false;
 
         Hooks.once('init', () => SharedWorld.registerSettings());
         Hooks.once('ready', () => this.onReady());
-
         Hooks.on('canvasReady', () => this.onCanvasReady());
         Hooks.on('canvasTearDown', () => this.ghostLayer.detach());
     }
 
-    static async registerSettings() {
-        game.settings.register(MODULE_ID, 'LICENSE', {
-            name: 'License Key',
-            hint: 'Key used as the client identifier on the geomqtt channel.',
-            scope: 'world',
-            config: true,
-            type: String,
-            default: ""
+    static registerSettings() {
+        const reg = (key, data) => game.settings.register(MODULE_ID, key, {
+            name: `OFMSW.Settings.${key}.Name`, hint: `OFMSW.Settings.${key}.Hint`, config: true, ...data
         });
-
-        game.settings.register(MODULE_ID, 'BROKER_URL', {
-            name: 'geomqtt WebSocket URL',
-            hint: 'MQTT-over-WebSocket endpoint of the geomqtt broker.',
-            scope: 'world',
-            config: true,
-            type: String,
-            default: DEFAULT_BROKER_URL
-        });
+        reg('LICENSE', { scope: 'world', type: String, default: "", requiresReload: true });
+        reg('BROKER_URL', { scope: 'world', type: String, default: DEFAULT_BROKER_URL, requiresReload: true });
+        reg('SHOW_LABELS', { scope: 'client', type: Boolean, default: true, requiresReload: true });
     }
 
-    onReady() {
-        this.license = getSetting("LICENSE") || null;
-        const url = getSetting("BROKER_URL") || DEFAULT_BROKER_URL;
-        if (!this.license) {
-            console.log(`${MODULE_ID} | no license set — geomqtt link disabled`);
-            return;
-        }
-
-        try {
-            this.client = mqtt.connect(url, { clientId: `ofm-${this.license}-${Date.now()}` });
-        } catch (err) {
-            console.error(`${MODULE_ID} | MQTT connect failed`, err);
-            return;
-        }
-
-        this.client.on("connect", () => {
-            console.log(`${MODULE_ID} | connected to ${url}`);
-            this.onCanvasReady();
-        });
-        this.client.on("message", (topic, payload) => this.onMqttMessage(topic, payload));
-        this.client.on("error", (err) => console.error(`${MODULE_ID} | MQTT`, err));
-        this.client.on("close", () => console.log(`${MODULE_ID} | MQTT closed`));
-
-        // expose public API for sibling OFM modules
+    async onReady() {
         const mod = game.modules.get(MODULE_ID);
         if (mod) {
             mod.api = {
                 GhostLayer,
                 ghostLayer: this.ghostLayer,
                 onGhostClick: (fn) => this.ghostLayer.onClick(fn),
-                sharedWorld: this
+                sharedWorld: this,
+                status: () => this.status,
+                /** Ask ofm-map-canvas to remake a scene (same frame). */
+                updateScene: (sceneId, opts = {}) => Hooks.callAll('ofmSharedWorldUpdateScene', { sceneId, ...opts })
             };
         }
+        this.ghostLayer.showLabels = getSetting("SHOW_LABELS");
+
+        // The 1.x default broker is gone: move worlds still on it to the live one.
+        let url = getSetting("BROKER_URL") || DEFAULT_BROKER_URL;
+        if (isLegacyBroker(url)) {
+            url = DEFAULT_BROKER_URL;
+            if (game.user.isGM) await game.settings.set(MODULE_ID, "BROKER_URL", url);
+        }
+        this.url = url;
+        this.license = getSetting("LICENSE") || null;
+        if (!this.license) {
+            this._setStatus("off");
+            console.log(`${MODULE_ID} | no table key set: shared world off`);
+            return;
+        }
+        if (typeof globalThis.mqtt?.connect !== "function") {
+            this._fail(L("Error.noLibrary"));
+            return;
+        }
+        this._loadConfig(url);
+        try {
+            this.client = mqtt.connect(url, {
+                clientId: `ofm-${this.license}-${game.user.id}-${Date.now().toString(36)}`,
+                reconnectPeriod: 15000,
+                connectTimeout: 15000
+            });
+        } catch (err) {
+            this._fail(L("Error.connect", { url, detail: err?.message ?? err }));
+            return;
+        }
+        this._setStatus("connecting");
+        this.client.on("connect", () => {
+            this._setStatus("online");
+            if (this.warned && game.user.isGM) ui.notifications.info(L("Status.back"));
+            this.warned = false;
+            this.subscriptions.clear();
+            this.onCanvasReady();
+        });
+        this.client.on("message", (topic, payload) => this.onMqttMessage(topic, payload));
+        this.client.on("error", (err) => this._fail(L("Error.connect", { url, detail: err?.message ?? err })));
+        this.client.on("offline", () => this._fail(L("Error.offline", { url })));
+    }
+
+    async _loadConfig(url) {
+        try {
+            const res = await fetch(`${httpBase(url)}/config`, { headers: { accept: "application/json" } });
+            if (res.ok) this.zooms = (await res.json()).zooms ?? null;
+        } catch (_) { /* subscriptions fall back to the default zooms */ }
+    }
+
+    _setStatus(s) {
+        this.status = s;
+        Hooks.callAll("ofmSharedWorldStatus", s);
+    }
+
+    /** Tell the GM once (not on every reconnect attempt) that the broker is down. */
+    _fail(message) {
+        this._setStatus("down");
+        console.warn(`${MODULE_ID} | ${message}`);
+        if (!this.warned && game.user.isGM) ui.notifications.warn(message);
+        this.warned = true;
     }
 
     onCanvasReady() {
         this.ghostLayer.detach();
         this._unsubscribeAll();
-
         const scene = canvas?.scene;
         if (!scene) return;
-        const flags = ofmFlags(scene);
-        if (!flags.world || !flags.bbox) return;
-
-        this.ghostLayer.attach(scene, flags);
-        this._subscribeWorld(flags.world);
+        const rec = sceneRecord(scene);
+        if (!rec) return;
+        this.ghostLayer.attach(scene, rec);
+        this._subscribeArea(rec.world, rec.bbox);
     }
 
-    _subscribeWorld(world) {
+    /** Subscribe to the tiles under the scene at one zoom (each point is published at every zoom). */
+    _subscribeArea(world, bbox) {
         if (!this.client?.connected) return;
-        const tileTopic = `geo/${world}/+/+/+`;
-        const objectTopic = `objects/+`;
-        this._subscribe(tileTopic);
-        this._subscribe(objectTopic);
+        const zoom = pickZoom(bbox, this.zooms ?? [6, 7, 8, 9, 10, 11, 12]);
+        const tiles = tilesCovering(bbox, zoom, 16);
+        if (tiles) for (const [x, y] of tiles) this._subscribe(`geo/${world}/${zoom}/${x}/${y}`);
+        else this._subscribe(`geo/${world}/${zoom}/+/+`);
+        this._subscribe(`objects/+`);
     }
 
     _subscribe(topic) {
@@ -118,34 +145,25 @@ class SharedWorld {
     }
 
     _unsubscribeAll() {
-        if (!this.client?.connected) {
-            this.subscriptions.clear();
-            return;
-        }
-        for (const topic of this.subscriptions) {
-            try { this.client.unsubscribe(topic); } catch (_) {}
+        if (this.client?.connected) {
+            for (const topic of this.subscriptions) {
+                try { this.client.unsubscribe(topic); } catch (_) { /* gone */ }
+            }
         }
         this.subscriptions.clear();
     }
 
     onMqttMessage(topic, payload) {
         let msg;
-        try { msg = JSON.parse(payload.toString()); }
-        catch (_) { return; }
-
-        if (topic.startsWith("geo/")) {
-            this._handleGeoEvent(topic, msg);
-        } else if (topic.startsWith("objects/")) {
-            this._handleObjectEvent(topic, msg);
-        }
+        try { msg = JSON.parse(payload.toString()); } catch (_) { return; }
+        if (topic.startsWith("geo/")) this._handleGeoEvent(topic, msg);
+        else if (topic.startsWith("objects/")) this._handleObjectEvent(topic, msg);
     }
 
     // geo/<world>/<z>/<x>/<y> — {op, id, lat, lng, attrs?, ts}
     _handleGeoEvent(topic, msg) {
         if (!msg || !msg.op || !msg.id) return;
-        // drop echoes of our own publishes
-        if (msg.attrs?.client && msg.attrs.client === this.license) return;
-
+        if (msg.attrs?.client && msg.attrs.client === this.license) return; // our own echo
         switch (msg.op) {
             case "snapshot":
             case "add":
@@ -158,7 +176,6 @@ class SharedWorld {
                 this.ghostLayer.remove(msg.id);
                 break;
             case "attr":
-                // tile-side attr updates (forward-compat with v0.2)
                 if (msg.attrs) {
                     const g = this.ghostLayer.ghosts.get(msg.id);
                     if (g) this.ghostLayer.upsert(msg.id, g.lastLatLng.lat, g.lastLatLng.lng, msg.attrs);
@@ -176,11 +193,10 @@ class SharedWorld {
         }
         const g = this.ghostLayer.ghosts.get(msg.id);
         if (!g || !msg.attrs) return;
-        // apply attr changes without moving
         g.attrs = { ...g.attrs, ...msg.attrs };
         this.ghostLayer._applyInteractivity(g, msg.id);
         if (msg.attrs.name && g.label) {
-            try { g.label.text = String(msg.attrs.name); } catch (_) {}
+            try { g.label.text = String(msg.attrs.name); } catch (_) { /* destroyed */ }
         }
     }
 }

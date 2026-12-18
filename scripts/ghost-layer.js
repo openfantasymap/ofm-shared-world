@@ -8,23 +8,33 @@ const DEFAULT_LABEL_STYLE = {
     align: "center"
 };
 
-// PIXI v7 accepts `(text, style)`; v8 accepts `{text, style}`. Detect once.
+import { project } from './tiles.js';
+
+// PIXI v7 (Foundry v12) takes (text, style); v8 (v13) takes ({text, style}). Passing an object to
+// v7 does not throw: it shows "[object Object]". So pick by version.
 function makePixiText(text, style) {
-    try {
-        return new PIXI.Text({ text, style });
-    } catch (_) {
-        return new PIXI.Text(text, style);
-    }
+    const major = Number(String(PIXI.VERSION ?? "7").split(".")[0]);
+    return major >= 8 ? new PIXI.Text({ text, style }) : new PIXI.Text(text, style);
 }
 
-function project(lat, lng, bbox, scene) {
-    const [w, s, e, n] = bbox;
-    const px = (lng - w) / (e - w);
-    const py = (lat - s) / (n - s);
-    return {
-        x: px * scene.width,
-        y: scene.height - py * scene.height
-    };
+/** A scene's FantasyMaps record: ofm-map-canvas 2 flags, or the 1.x ones. */
+export function sceneRecord(scene) {
+    const f = scene?.flags ?? {};
+    const v2 = f["ofm-map-canvas"];
+    if (v2?.world && Array.isArray(v2.bbox)) return { world: v2.world, bbox: v2.bbox.map(Number) };
+    const n = f.ofm ?? {};
+    const world = n.world ?? f.ofmWorld ?? null;
+    const bbox = n.bbox ?? f.ofmBbox ?? null;
+    if (!world || !Array.isArray(bbox) || bbox.length !== 4) return null;
+    return { world, bbox: bbox.map(Number) };
+}
+
+/** Where the scene's map is on the canvas (Foundry adds padding around it). */
+function sceneRect(scene) {
+    const d = canvas?.dimensions;
+    if (d?.sceneRect) return { x: d.sceneRect.x, y: d.sceneRect.y, width: d.sceneRect.width, height: d.sceneRect.height };
+    if (d) return { x: d.sceneX ?? 0, y: d.sceneY ?? 0, width: d.sceneWidth ?? scene.width, height: d.sceneHeight ?? scene.height };
+    return { x: 0, y: 0, width: scene.width, height: scene.height };
 }
 
 export class GhostLayer {
@@ -35,6 +45,7 @@ export class GhostLayer {
         this.bbox = null;
         this.world = null;
         this.clickHandlers = new Set();
+        this.showLabels = true;
     }
 
     attach(scene, flags) {
@@ -50,7 +61,8 @@ export class GhostLayer {
         this.container.sortableChildren = true;
         this.container.zIndex = 900;
 
-        canvas.stage.addChild(this.container);
+        // the interface group (drawings, rulers) moves with the canvas and draws above tokens
+        (canvas.interface ?? canvas.stage).addChild(this.container);
         return true;
     }
 
@@ -80,7 +92,7 @@ export class GhostLayer {
 
     upsert(id, lat, lng, attrs = {}) {
         if (!this.container) return;
-        const { x, y } = project(lat, lng, this.bbox, this.scene);
+        const { x, y } = project(lat, lng, this.bbox, sceneRect(this.scene));
 
         let g = this.ghosts.get(id);
         if (!g) {
@@ -127,7 +139,7 @@ export class GhostLayer {
         sprite.zIndex = 10;
 
         let label = null;
-        if (attrs.name) {
+        if (attrs.name && this.showLabels) {
             label = makePixiText(String(attrs.name), DEFAULT_LABEL_STYLE);
             label.anchor.set(0.5, 1);
             label.zIndex = 11;

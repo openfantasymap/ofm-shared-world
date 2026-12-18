@@ -1,0 +1,26 @@
+{
+  "OFMSW": {
+    "Settings": {
+      "LICENSE": {
+        "Name": "Chiave del tavolo",
+        "Hint": "La tua chiave di licenza FantasyMaps, che identifica questo tavolo nel mondo condiviso (e nasconde i tuoi echi). Vuoto: mondo condiviso spento. Ogni client di questo mondo si collega con essa."
+      },
+      "BROKER_URL": {
+        "Name": "Server del mondo condiviso",
+        "Hint": "L'indirizzo MQTT su WebSocket di geomqtt. Predefinito: wss://geomqtt.fantasymaps.org/mqtt."
+      },
+      "SHOW_LABELS": {
+        "Name": "Mostra i nomi dei fantasmi",
+        "Hint": "Scrive il nome sotto ogni fantasma sul canvas."
+      }
+    },
+    "Error": {
+      "connect": "Mondo condiviso: impossibile raggiungere {url} ({detail}). I fantasmi compariranno quando tornerà.",
+      "offline": "Mondo condiviso: il server a {url} è offline. Riprovo ogni 15 secondi.",
+      "noLibrary": "Mondo condiviso: la libreria MQTT non si è caricata. Ricarica Foundry."
+    },
+    "Status": {
+      "back": "Mondo condiviso: di nuovo connesso."
+    }
+  }
+}

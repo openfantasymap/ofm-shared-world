@@ -1,0 +1,8 @@
+{
+  "name": "ofm-shared-world",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/tiles.test.mjs"
+  }
+}
