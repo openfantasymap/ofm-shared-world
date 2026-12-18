@@ -70,6 +70,33 @@ If the broker cannot be reached the GM gets one warning; the client retries ever
 - Reads `flags.ofm-map-canvas.{world,bbox}` (Map Canvas 2), with a fallback to `flags.ofm.{world,bbox}` and the flat `flags.ofmWorld`/`flags.ofmBbox` of older scenes.
 - PIXI v7 (Foundry v12) and v8 (Foundry v13) both supported.
 
-## With Tabula (not built yet)
+## Two transports
 
-With [Tabula for Foundry](https://github.com/openfantasymap/tabula-foundry), a party's `location` (`world`, `lon`/`lat`) could be published as the party's own ghost (opt-in per party), the shared world could follow the party's `location.world`, and a click on a ghost could become an `event.raise` the GM accepts. Neither module would carry the other's data.
+**MQTT (geomqtt)**, the default: as above.
+
+**Lilienstern rooms** (setting *Shared-world transport*): tables meet in the realtime room
+Lilienstern holds for the world (`GET /tabula/worlds/{world}/room`, server switch
+`LIL_WORLD_ROOMS=on`). The GM must be signed in with
+[Tabula for Foundry](https://github.com/openfantasymap/tabula-foundry) (its token opens the room);
+players' clients join with the ticket the GM's client keeps in a world setting.
+
+* **Real time:** each table's GM client publishes the table's visible tokens (world metres, so
+  the server's interest circles filter them); the other tables see them as ghosts in a colour per
+  table. Walls blown up with Blast Zone and doors opened or closed on generated walls reach every
+  table with a scene of the same place.
+* **Turns** (*How tables share time: Turns*): the GM's hourglass button in the token controls
+  opens a turn, submits the table's moves and changes, or closes the turn; it closes by itself
+  when every table present has submitted, or at the time limit. Every table resolves it the same
+  way from the room's ordered events.
+* API: `api.turns.{status, open, submit, close, next}`, `api.publish(kind, data)`, hooks
+  `ofmSharedWorldTurn` and `ofmSharedWorldStatus`.
+
+The rooms, messages, turns and limits are specified in the table protocol's
+`integrations/shared-world.md`.
+
+## With Tabula
+
+Today the Lilienstern transport uses Tabula's sign-in. Next (designed, not built): a party's
+`location` moves the table's interest and may show the party as one ghost (opt-in, never hidden
+locations), and world changes that touch the party may be offered to the GM as `event.raise`
+proposals for the party's log. Neither module carries the other's data.

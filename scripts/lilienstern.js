@@ -249,6 +249,21 @@ export class LilTransport {
         this.room.send("world", { tb: this.table, ...change });
     }
 
+    /**
+     * Apply changes carried by event `e` to this scene once: a table that joins late gets the
+     * room's past events, and the scene remembers (flag) the last event of that room it applied.
+     */
+    async _applyOnce(e, changes) {
+        const scene = canvas.scene;
+        if (!this.speaker || !scene || !this.room) return;
+        const mark = scene.getFlag(MODULE_ID, "applied") ?? {};
+        if (mark.room === this.room.room && Number(mark.seq) >= e.seq) return;
+        for (const c of changes) await this._apply(c, c.tb);
+        if (changes.some((c) => c.tb !== this.table && c.world === this.rec?.world)) {
+            await scene.setFlag(MODULE_ID, "applied", { room: this.room.room, seq: e.seq });
+        }
+    }
+
     async _apply(change, fromTable) {
         if (!this.speaker || !this.rec || change.world !== this.rec.world || fromTable === this.table) return;
         const rect = sceneRect();
@@ -271,7 +286,7 @@ export class LilTransport {
     async _onEvent(e) {
         const d = e.data ?? {};
         if (d.tb && e.from && d.tb !== this.table) this.byPeer.set(e.from, d.tb);
-        if (e.type === "world") return this._apply(d, d.tb);
+        if (e.type === "world") return this._applyOnce(e, [d]);
         if (!e.type?.startsWith("turn-")) return;
         const before = this.turns;
         this.turns = foldTurn(this.turns, e);
@@ -287,9 +302,8 @@ export class LilTransport {
                 if (tb === this.table) continue;
                 this._showTable(tb, Object.entries(pos).map(([id, p]) => ({ id, x: p.x, y: p.y, name: p.name })));
             }
-            for (const [tb, s] of Object.entries(result.submits)) {
-                for (const c of s.changes ?? []) await this._apply(c, tb);
-            }
+            const changes = Object.entries(result.submits).flatMap(([tb, s]) => (s.changes ?? []).map((c) => ({ ...c, tb })));
+            await this._applyOnce(e, changes);
             ui.notifications.info(L("Turn.closed", { n: d.n, tables: result.tables.length }));
         }
         this._maybeClose();

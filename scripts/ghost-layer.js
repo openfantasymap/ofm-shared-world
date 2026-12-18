@@ -17,6 +17,15 @@ function makePixiText(text, style) {
     return major >= 8 ? new PIXI.Text({ text, style }) : new PIXI.Text(text, style);
 }
 
+/** A steady colour per table (or ghost) id. */
+function colourOf(key) {
+    let h = 0;
+    for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const hue = h % 360;
+    const c = (n) => { const k = (n + hue / 30) % 12; return Math.round(255 * (0.5 - 0.4 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    return (c(0) << 16) | (c(8) << 8) | c(4);
+}
+
 /** A scene's FantasyMaps record: ofm-map-canvas 2 flags, or the 1.x ones. */
 export function sceneRecord(scene) {
     const f = scene?.flags ?? {};
@@ -110,7 +119,7 @@ export class GhostLayer {
         }
 
         g.sprite.position.set(x, y);
-        if (g.label) g.label.position.set(x, y - (DEFAULT_ICON_SIZE / 2) - 4);
+        if (g.label) g.label.position.set(x, y - (g.sprite.height / 2) - 4);
         g.lastLatLng = { lat, lng };
     }
 
@@ -125,22 +134,35 @@ export class GhostLayer {
     _createGhost(id, attrs) {
         let sprite;
         const textureUrl = attrs.texture?.src ?? attrs.texture ?? attrs.icon ?? null;
-        try {
-            sprite = textureUrl
-                ? PIXI.Sprite.from(textureUrl)
-                : new PIXI.Sprite(PIXI.Texture.WHITE);
-        } catch (_) {
-            sprite = new PIXI.Sprite(PIXI.Texture.WHITE);
+        // a ghost is about a token's size on this scene's grid
+        const size = attrs.size ?? Math.max(DEFAULT_ICON_SIZE, Math.round((canvas?.grid?.size ?? 100) * 0.8));
+        if (textureUrl) {
+            try { sprite = PIXI.Sprite.from(textureUrl); } catch (_) { sprite = null; }
         }
-        sprite.anchor.set(0.5, 0.5);
-        sprite.width = attrs.size ?? DEFAULT_ICON_SIZE;
-        sprite.height = attrs.size ?? DEFAULT_ICON_SIZE;
-        sprite.alpha = attrs.alpha ?? 0.85;
+        if (sprite) {
+            sprite.anchor.set(0.5, 0.5);
+            sprite.width = size;
+            sprite.height = size;
+        } else {
+            // no picture: a translucent disc in the other table's colour, with a ring
+            const colour = colourOf(attrs.table ?? attrs.client ?? id);
+            sprite = new PIXI.Graphics();
+            const ring = Math.max(2, size * 0.06);
+            if (Number(String(PIXI.VERSION ?? "7").split(".")[0]) >= 8) {
+                sprite.circle(0, 0, size / 2).fill({ color: colour, alpha: 0.55 }).stroke({ width: ring, color: 0xffffff, alpha: 0.9 });
+            } else {
+                sprite.lineStyle(ring, 0xffffff, 0.9);
+                sprite.beginFill(colour, 0.55);
+                sprite.drawCircle(0, 0, size / 2);
+                sprite.endFill();
+            }
+        }
+        sprite.alpha = attrs.alpha ?? 0.9;
         sprite.zIndex = 10;
 
         let label = null;
         if (attrs.name && this.showLabels) {
-            label = makePixiText(String(attrs.name), DEFAULT_LABEL_STYLE);
+            label = makePixiText(String(attrs.name), { ...DEFAULT_LABEL_STYLE, fontSize: Math.max(14, Math.round(size * 0.28)) });
             label.anchor.set(0.5, 1);
             label.zIndex = 11;
         }
